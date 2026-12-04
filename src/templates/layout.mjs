@@ -51,7 +51,7 @@ ${alternates}
 <meta name="theme-color" content="#ffffff">
 ${favicons()}
 ${assets.fonts.map((font) => `<link rel="preload" href="${font}" as="font" type="font/woff2" crossorigin>`).join('\n')}
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<script>document.documentElement.classList.add('js');try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="stylesheet" href="${assets.css}">
 <script src="${assets.js}" defer></script>
 ${analytics(ctx.site)}
@@ -168,14 +168,16 @@ function footer(ctx) {
   </footer>`;
 }
 
-// The contact form posts to /api/contact (server/contact.mjs). Without JavaScript the
-// server redirects back to #sent or #not-sent, which show the outcome through :target.
+// The contact form posts to /api/contact (server/contact.mjs), which only accepts messages
+// sent by site.js: without JavaScript the form is hidden (html:not(.js) in site.css) and the
+// visitor is given our email address instead.
 function contactForm(ctx) {
   const { lang, t, site } = ctx;
   const f = t.form;
   return `<div class="form-wrap">
       <p class="form-done" id="sent" tabindex="-1" role="status">${f.sent}</p>
       <p class="form-fail" id="not-sent" role="alert">${f.failed} <a class="link" href="mailto:${site.email}">${site.email}</a>.</p>
+      <noscript><p class="form-nojs">${f.nojs}</p></noscript>
       <form class="form" method="post" action="/api/contact" data-contact-form>
         <input type="hidden" name="lang" value="${lang}">
         <div class="field"><label for="contact-name">// ${f.name}</label><input id="contact-name" name="name" type="text" autocomplete="name" maxlength="120" required></div>

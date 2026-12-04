@@ -287,8 +287,7 @@
   // ---------------------------------------------------------------- contact form
   // The server only accepts a message with a token it issued at least MIN_AGE earlier (see
   // server/contact.mjs): we ask for one as soon as someone starts filling in the form.
-  // Without JavaScript the browser posts the form, the server refuses it and redirects back
-  // to #not-sent, which gives our email address instead.
+  // Without JavaScript the form is hidden and the page gives our email address.
   const MIN_AGE = 3000;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   for (const form of all('[data-contact-form]')) {
