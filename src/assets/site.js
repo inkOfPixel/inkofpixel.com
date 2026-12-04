@@ -288,7 +288,8 @@
   // The server only accepts a message with a token it issued a few seconds earlier and the
   // answer to the token's puzzle (see server/contact.mjs): we ask for the token and work on
   // the puzzle as soon as someone starts filling in the form.
-  // Without JavaScript the form is hidden and the page gives our email address.
+  // The form is hidden until this point, and stays hidden in a browser that cannot do the
+  // puzzle: the page gives our email address instead.
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   // The number that, hashed together with the token, gives a hash starting with `bits` zero bits.
   const solve = async (token, bits) => {
@@ -301,6 +302,8 @@
   };
   for (const form of all('[data-contact-form]')) {
     const wrap = form.closest('.form-wrap');
+    if (!window.crypto?.subtle) continue;
+    wrap.dataset.ready = '';
     let ticket = null; // Promise of { token, answer, ready }, or of null if it could not be had
     const prepare = () => {
       ticket ||= fetch(`${form.action}/token`, { headers: { Accept: 'application/json' }, cache: 'no-store' })

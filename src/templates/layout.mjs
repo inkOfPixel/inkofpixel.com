@@ -51,7 +51,7 @@ ${alternates}
 <meta name="theme-color" content="#ffffff">
 ${favicons()}
 ${assets.fonts.map((font) => `<link rel="preload" href="${font}" as="font" type="font/woff2" crossorigin>`).join('\n')}
-<script>document.documentElement.classList.add('js');try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="stylesheet" href="${assets.css}">
 <script src="${assets.js}" defer></script>
 ${analytics(ctx.site)}
@@ -169,8 +169,8 @@ function footer(ctx) {
 }
 
 // The contact form posts to /api/contact (server/contact.mjs), which only accepts messages
-// sent by site.js: without JavaScript the form is hidden (html:not(.js) in site.css) and the
-// visitor is given our email address instead.
+// sent by site.js: the form stays hidden until site.js is ready to send it, and until then
+// the visitor is given our email address instead.
 function contactForm(ctx) {
   const { lang, t, site } = ctx;
   const f = t.form;

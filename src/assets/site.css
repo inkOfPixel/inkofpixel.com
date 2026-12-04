@@ -537,8 +537,8 @@ a.card:hover .name, .post:hover .name { background-size: 100% 2px; }
 .form-note { max-width: 300px; font-size: 14px; line-height: 1.45; }
 .form-note .link, .form-alt .link, .form-fail .link { min-height: 0; text-decoration: underline; text-underline-offset: 3px; }
 .form-note .link::after, .form-alt .link::after, .form-fail .link::after { display: none; }
-html:not(.js) .form { display: none; }
-html:not(.js) .form-alt { margin-top: 0; }
+.form-wrap:not([data-ready]) .form { display: none; }
+.form-wrap:not([data-ready]) .form-alt { margin-top: 0; }
 .form-nojs { margin-bottom: 12px; font-size: clamp(20px, 2vw, 26px); letter-spacing: -.02em; }
 .form-alt { margin-top: 32px; font-family: var(--mono); font-size: 13px; }
 .form-done, .form-fail { display: none; font-size: clamp(22px, 2.4vw, 32px); font-weight: 500; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; outline: none; }
