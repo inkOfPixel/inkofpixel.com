@@ -50,7 +50,14 @@ The form on the contacts page posts to `/api/contact`. In the container Caddy pa
 
 It is configured in `config/deploy.yml`: `CONTACT_TO`, `CONTACT_FROM`, `SMTP_HOST`, `SMTP_PORT`, plus the `SMTP_USERNAME` and `SMTP_PASSWORD` secrets (for AWS SES these are the "SMTP credentials", not the IAM keys). `CONTACT_FROM` must be a sender the SMTP provider accepts.
 
-Against spam the form needs JavaScript: when someone starts filling it in, the page fetches a signed token from `/api/contact/token`, and the server accepts a message only with a token issued at least 3 seconds earlier and not used before. It also keeps the hidden `website` field that only bots fill in, a limit per IP address, and marks with `[spam?]` in the subject the messages that contain a link shortener. The token secret is made when the process starts, so there is nothing to configure.
+Against spam the form needs JavaScript (without it the page shows our email address instead). The checks, in `server/contact.mjs`:
+
+- When someone starts filling in the form, the page fetches a signed token from `/api/contact/token` and solves the small puzzle that comes with it. The server accepts a message only with a token issued at least 3 seconds earlier, not used before, and with the puzzle solved. The token secret is made when the process starts, so there is nothing to configure.
+- The hidden `website` field, which only bots fill in.
+- A limit of messages per visitor address.
+- Messages that look like spam (`SPAM_SIGNS`) are delivered with `[spam?]` at the start of the subject, so a mailbox filter can set them aside.
+
+Each message leaves one line in the log (`bin/kamal logs`) saying how it was handled, without the address or the text: read them to see what gets through before changing the checks.
 
 With `npm run dev` and no SMTP settings, submitted messages are printed in the terminal instead of being sent.
 
