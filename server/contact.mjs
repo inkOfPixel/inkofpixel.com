@@ -201,8 +201,8 @@ export function createContactHandler(env = process.env) {
     // the message was sent, never who sent it or what it says.
     const record = (outcome, signs = []) =>
       console.log(`contact form: ${outcome}${signs.length ? ` (${signs.join(', ')})` : ''}, ${wantsJson ? 'page' : 'plain form'}, ${lang}, ${JSON.stringify(String(req.headers['user-agent'] ?? '').slice(0, 200))}`);
-    // The form works without JavaScript too: then the answer is a redirect back to the
-    // contacts page, where #sent or #not-sent shows the outcome.
+    // A form posted by the browser itself, not by the page, is answered with a redirect back
+    // to the contacts page, where #sent or #not-sent shows the outcome.
     const reply = (status, error) => {
       if (wantsJson) {
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -222,7 +222,10 @@ export function createContactHandler(env = process.env) {
       }
       if (req.method !== 'POST') return reply(405, 'method');
       const origin = req.headers.origin;
-      if (origin && !allowedHosts.includes(new URL(origin).hostname)) return reply(403, 'origin');
+      if (origin && !allowedHosts.includes(new URL(origin).hostname)) {
+        record('sent from another site');
+        return reply(403, 'origin');
+      }
 
       const fields = parse(await readBody(req), req.headers['content-type']);
       if (fields.lang === 'it') lang = 'it';
@@ -257,8 +260,11 @@ export function createContactHandler(env = process.env) {
       record(suspect ? 'delivered as suspect' : 'delivered', signs);
       return reply(200);
     } catch (error) {
-      console.error('contact form:', error.message);
-      return reply(error.message === 'too large' ? 413 : 500, 'unavailable');
+      // What could not be read as JSON is quoted in the error, and is the visitor's text.
+      const unreadable = error instanceof SyntaxError;
+      record(unreadable ? 'unreadable' : error.message === 'too large' ? 'too large' : 'failed');
+      if (!unreadable) console.error('contact form:', error.message);
+      return reply(error.message === 'too large' ? 413 : unreadable ? 400 : 500, unreadable ? 'invalid' : 'unavailable');
     }
   };
 }
