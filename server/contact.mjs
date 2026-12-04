@@ -194,6 +194,10 @@ export function createContactHandler(env = process.env) {
   return async function handleContact(req, res) {
     const wantsJson = (req.headers.accept || '').includes('application/json');
     let lang = 'en';
+    // One line per message, to see what gets through and what is stopped where. It says how
+    // the message was sent, never who sent it or what it says.
+    const record = (outcome, signs = []) =>
+      console.log(`contact form: ${outcome}${signs.length ? ` (${signs.join(', ')})` : ''}, ${wantsJson ? 'page' : 'plain form'}, ${lang}, ${JSON.stringify(String(req.headers['user-agent'] ?? '').slice(0, 200))}`);
     // The form works without JavaScript too: then the answer is a redirect back to the
     // contacts page, where #sent or #not-sent shows the outcome.
     const reply = (status, error) => {
@@ -220,20 +224,34 @@ export function createContactHandler(env = process.env) {
       const fields = parse(await readBody(req), req.headers['content-type']);
       if (fields.lang === 'it') lang = 'it';
       // The "website" field is hidden from people: only bots fill it. Answer as if it worked.
-      if (clean(fields.website, 200)) return reply(200);
+      if (clean(fields.website, 200)) {
+        record('trap field filled');
+        return reply(200);
+      }
 
       const data = validate(fields);
-      if (!data) return reply(422, 'invalid');
+      if (!data) {
+        record('invalid fields');
+        return reply(422, 'invalid');
+      }
       // Missing (a bot posting straight here), forged, too quick, reused or unsolved.
       const nonce = tokens.verify(fields.token, fields.answer);
-      if (!nonce) return reply(403, 'token');
+      if (!nonce) {
+        record(fields.token ? 'token refused' : 'no token');
+        return reply(403, 'token');
+      }
 
       // A token counts as used only for a message within the limit, so refused messages
       // leave nothing behind.
-      if (limited(visitorAddress(req))) return reply(429, 'rate');
+      if (limited(visitorAddress(req))) {
+        record('over the limit');
+        return reply(429, 'rate');
+      }
       tokens.spend(nonce);
 
-      await deliver(data, lang, spamSigns(data).suspect);
+      const { signs, suspect } = spamSigns(data);
+      await deliver(data, lang, suspect);
+      record(suspect ? 'delivered as suspect' : 'delivered', signs);
       return reply(200);
     } catch (error) {
       console.error('contact form:', error.message);
