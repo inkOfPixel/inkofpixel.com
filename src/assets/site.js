@@ -285,20 +285,46 @@
   }
 
   // ---------------------------------------------------------------- contact form
-  // Without this the form still works: the browser posts it and the server redirects back.
+  // The server only accepts a message with a token it issued at least MIN_AGE earlier (see
+  // server/contact.mjs): we ask for one as soon as someone starts filling in the form.
+  // Without JavaScript the browser posts the form, the server refuses it and redirects back
+  // to #not-sent, which gives our email address instead.
+  const MIN_AGE = 3000;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   for (const form of all('[data-contact-form]')) {
     const wrap = form.closest('.form-wrap');
+    let ticket = null; // Promise of { token, at }, or of null if the request failed
+    const prepare = () => {
+      ticket ||= fetch(`${form.action}/token`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+        .then((response) => response.json())
+        .then(({ token }) => (token ? { token, at: Date.now() } : null))
+        .catch(() => null);
+      return ticket;
+    };
+    form.addEventListener('focusin', prepare);
+
+    // A token the server refuses (it restarted, or the page sat open for hours) is replaced once.
+    const send = async (retry) => {
+      const got = await prepare();
+      ticket = null;
+      if (!got) return false;
+      await sleep(MIN_AGE - (Date.now() - got.at));
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), token: got.token }),
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (answer.error === 'token' && retry) return send(false);
+      return response.ok && answer.ok === true;
+    };
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       form.setAttribute('aria-busy', 'true');
       let sent = false;
       try {
-        const response = await fetch(form.action, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(Object.fromEntries(new FormData(form))),
-        });
-        sent = response.ok && (await response.json()).ok === true;
+        sent = await send(true);
       } catch (error) {
         sent = false;
       }

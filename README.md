@@ -50,6 +50,8 @@ The form on the contacts page posts to `/api/contact`. In the container Caddy pa
 
 It is configured in `config/deploy.yml`: `CONTACT_TO`, `CONTACT_FROM`, `SMTP_HOST`, `SMTP_PORT`, plus the `SMTP_USERNAME` and `SMTP_PASSWORD` secrets (for AWS SES these are the "SMTP credentials", not the IAM keys). `CONTACT_FROM` must be a sender the SMTP provider accepts.
 
+Against spam the form needs JavaScript: when someone starts filling it in, the page fetches a signed token from `/api/contact/token`, and the server accepts a message only with a token issued at least 3 seconds earlier and not used before. It also keeps the hidden `website` field that only bots fill in, a limit per IP address, and marks with `[spam?]` in the subject the messages that contain a link shortener. The token secret is made when the process starts, so there is nothing to configure.
+
 With `npm run dev` and no SMTP settings, submitted messages are printed in the terminal instead of being sent.
 
 `Caddyfile` holds the server rules: clean URLs, redirects from old addresses, cache headers and the 404 pages.

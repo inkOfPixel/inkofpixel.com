@@ -11,7 +11,7 @@ const handleContact = createContactHandler();
 
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
-  if (pathname === '/api/contact') return handleContact(req, res);
+  if (pathname === '/api/contact' || pathname === '/api/contact/token') return handleContact(req, res);
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Not found');
 });

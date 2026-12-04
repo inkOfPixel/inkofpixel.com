@@ -6,12 +6,22 @@
 //   SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD
 //   SITE_HOSTS      comma-separated hosts allowed to post the form
 // Without SMTP_HOST, outside production, messages are printed instead of sent.
+//
+// Against spam bots the form needs a token: the page asks GET /api/contact/token when
+// someone starts filling it in and sends the token back with the message. A token is
+// signed with a secret made when the process starts, is accepted only from TOKEN.minAge
+// after it was issued (people take longer than that to write) and only once. After a
+// restart old tokens stop working: the page then asks for a new one and sends again.
+import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
 const MAX_BODY = 20_000; // bytes
 const LIMITS = { name: 120, email: 200, message: 5000 };
 const RATE = { max: 5, windowMs: 10 * 60 * 1000 }; // per address
 const CONTACT_PAGE = { en: '/contacts', it: '/it/contatti' };
+const TOKEN = { minAge: 3000, maxAge: 12 * 60 * 60 * 1000 }; // ms; minAge is also in site.js
+// Link shorteners hide where a link goes; real enquiries almost never use them.
+const SHORTENERS = /\b(u\.to|spoo\.me|bit\.ly|tinyurl\.com|t\.ly|cutt\.ly|is\.gd|rb\.gy|shorturl\.at|ow\.ly|tiny\.cc|rebrand\.ly|s\.id|t\.co)\//i;
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -51,6 +61,35 @@ function validate(fields) {
   return valid ? { name, email, message } : null;
 }
 
+// Tokens: "<issued at, base 36>.<random>.<signature>".
+function createTokens() {
+  const secret = crypto.randomBytes(32);
+  const used = new Map(); // random part -> issued at, until the token would have expired anyway
+  const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+
+  function issue() {
+    const payload = `${Date.now().toString(36)}.${crypto.randomBytes(12).toString('base64url')}`;
+    return `${payload}.${sign(payload)}`;
+  }
+
+  // Returns true and uses the token up when it is genuine, old enough, recent enough and new.
+  function redeem(token) {
+    const [time, nonce, signature, extra] = String(token ?? '').split('.');
+    if (!time || !nonce || !signature || extra !== undefined) return false;
+    const expected = Buffer.from(sign(`${time}.${nonce}`));
+    const given = Buffer.from(signature);
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return false;
+    const now = Date.now();
+    const age = now - parseInt(time, 36);
+    if (!(age >= TOKEN.minAge && age <= TOKEN.maxAge) || used.has(nonce)) return false;
+    for (const [key, issued] of used) if (now - issued > TOKEN.maxAge) used.delete(key);
+    used.set(nonce, now - age);
+    return true;
+  }
+
+  return { issue, redeem };
+}
+
 export function createContactHandler(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const allowedHosts = (env.SITE_HOSTS || 'inkofpixel.com,www.inkofpixel.com,localhost').split(',').map((host) => host.trim());
@@ -64,6 +103,7 @@ export function createContactHandler(env = process.env) {
     : null;
   if (!transport) console.warn(production ? 'contact form: SMTP_HOST is not set, messages cannot be sent' : 'contact form: no SMTP_HOST, messages are printed here instead of sent');
 
+  const tokens = createTokens();
   const recent = new Map(); // address -> timestamps of its recent messages
   function limited(address) {
     const now = Date.now();
@@ -83,7 +123,8 @@ export function createContactHandler(env = process.env) {
       from: env.CONTACT_FROM || env.CONTACT_TO,
       to: env.CONTACT_TO,
       replyTo: { name, address: email },
-      subject: `[inkofpixel.com] Messaggio da ${name}`,
+      // Marked, not dropped: a person can paste a short link too.
+      subject: `${SHORTENERS.test(message) ? '[spam?] ' : ''}[inkofpixel.com] Messaggio da ${name}`,
       text: `Nome: ${name}\nEmail: ${email}\nLingua del sito: ${lang}\n\n${message}\n`,
     };
     if (!transport) {
@@ -110,6 +151,12 @@ export function createContactHandler(env = process.env) {
     };
 
     try {
+      if (new URL(req.url, 'http://localhost').pathname === '/api/contact/token') {
+        if (req.method !== 'GET') return reply(405, 'method');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ token: tokens.issue() }));
+        return;
+      }
       if (req.method !== 'POST') return reply(405, 'method');
       const origin = req.headers.origin;
       if (origin && !allowedHosts.includes(new URL(origin).hostname)) return reply(403, 'origin');
@@ -121,6 +168,8 @@ export function createContactHandler(env = process.env) {
 
       const data = validate(fields);
       if (!data) return reply(422, 'invalid');
+      // Missing (no JavaScript, or a bot posting straight here), forged, too quick or reused.
+      if (!tokens.redeem(fields.token)) return reply(403, 'token');
 
       const address = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
       if (limited(address)) return reply(429, 'rate');
