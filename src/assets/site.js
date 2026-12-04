@@ -298,13 +298,15 @@
       ticket ||= fetch(`${form.action}/token`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
         .then((response) => response.json())
         .then(({ token }) => (token ? { token, at: Date.now() } : null))
-        .catch(() => null);
+        .catch(() => null)
+        // A failed request is not kept, so the next focus or the submit asks again.
+        .then((got) => { if (!got) ticket = null; return got; });
       return ticket;
     };
     form.addEventListener('focusin', prepare);
 
     // A token the server refuses (it restarted, or the page sat open for hours) is replaced once.
-    const send = async (retry) => {
+    const send = async (fields, retry) => {
       const got = await prepare();
       ticket = null;
       if (!got) return false;
@@ -312,22 +314,28 @@
       const response = await fetch(form.action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), token: got.token }),
+        body: JSON.stringify({ ...fields, token: got.token }),
       });
       const answer = await response.json().catch(() => ({}));
-      if (answer.error === 'token' && retry) return send(false);
+      if (answer.error === 'token' && retry) return send(fields, false);
       return response.ok && answer.ok === true;
     };
 
+    // The fields are read once, when the visitor submits: a second Enter while the message
+    // is on its way must not send it again.
+    let sending = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (sending) return;
+      sending = true;
       form.setAttribute('aria-busy', 'true');
       let sent = false;
       try {
-        sent = await send(true);
+        sent = await send(Object.fromEntries(new FormData(form)), true);
       } catch (error) {
         sent = false;
       }
+      sending = false;
       form.removeAttribute('aria-busy');
       wrap.dataset.state = sent ? 'sent' : 'error';
       if (sent) {
