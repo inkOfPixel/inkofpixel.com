@@ -337,21 +337,24 @@
     };
 
     // The fields are read once, when the visitor submits: a second Enter while the message
-    // is on its way must not send it again.
+    // is on its way must not send it again, and the fields cannot be changed meanwhile.
     let sending = false;
+    const busy = (state) => {
+      sending = state;
+      form.setAttribute('aria-busy', String(state));
+      for (const field of form.elements) field.readOnly = state;
+    };
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (sending) return;
-      sending = true;
-      form.setAttribute('aria-busy', 'true');
+      busy(true);
       let sent = false;
       try {
         sent = await send(Object.fromEntries(new FormData(form)), true);
       } catch (error) {
         sent = false;
       }
-      sending = false;
-      form.removeAttribute('aria-busy');
+      busy(false);
       wrap.dataset.state = sent ? 'sent' : 'error';
       if (sent) {
         form.reset();
