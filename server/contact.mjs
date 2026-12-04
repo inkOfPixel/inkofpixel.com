@@ -13,6 +13,7 @@
 // after it was issued (people take longer than that to write) and only once. After a
 // restart old tokens stop working: the page then asks for a new one and sends again.
 import crypto from 'node:crypto';
+import { BlockList } from 'node:net';
 import nodemailer from 'nodemailer';
 
 const MAX_BODY = 20_000; // bytes
@@ -22,6 +23,27 @@ const CONTACT_PAGE = { en: '/contacts', it: '/it/contatti' };
 const TOKEN = { minAge: 3000, maxAge: 12 * 60 * 60 * 1000 }; // ms; minAge is also in site.js
 // Link shorteners hide where a link goes; real enquiries almost never use them.
 const SHORTENERS = /\b(u\.to|spoo\.me|bit\.ly|tinyurl\.com|t\.ly|cutt\.ly|is\.gd|rb\.gy|shorturl\.at|ow\.ly|tiny\.cc|rebrand\.ly|s\.id|t\.co)\//i;
+
+// https://www.cloudflare.com/ips
+const CLOUDFLARE = new BlockList();
+for (const range of [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+  '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22', '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
+  '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+]) {
+  const [address, prefix] = range.split('/');
+  CLOUDFLARE.addSubnet(address, Number(prefix), address.includes(':') ? 'ipv6' : 'ipv4');
+}
+
+// kamal-proxy replaces X-Forwarded-For with the address that connected to it, which is
+// Cloudflare's for every visitor of the public site: only then is Cloudflare's own header
+// the visitor. Anyone reaching the server directly cannot pass for someone else.
+function visitorAddress(req) {
+  const peer = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+  const viaCloudflare = CLOUDFLARE.check(peer, peer.includes(':') ? 'ipv6' : 'ipv4');
+  return (viaCloudflare && req.headers['cf-connecting-ip']) || peer;
+}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -171,8 +193,7 @@ export function createContactHandler(env = process.env) {
       // Missing (no JavaScript, or a bot posting straight here), forged, too quick or reused.
       if (!tokens.redeem(fields.token)) return reply(403, 'token');
 
-      const address = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
-      if (limited(address)) return reply(429, 'rate');
+      if (limited(visitorAddress(req))) return reply(429, 'rate');
 
       await deliver(data, lang);
       return reply(200);
