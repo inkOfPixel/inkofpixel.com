@@ -174,7 +174,9 @@ export function createContactHandler(env = process.env) {
     }
     times.push(now);
     recent.set(address, times);
-    if (recent.size > 5000) recent.clear();
+    if (recent.size > 5000) {
+      for (const [key, sent] of recent) if (now - sent.at(-1) >= RATE.windowMs) recent.delete(key);
+    }
     return false;
   }
 
