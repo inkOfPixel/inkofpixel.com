@@ -12,6 +12,11 @@
 // signed with a secret made when the process starts, is accepted only from TOKEN.minAge
 // after it was issued (people take longer than that to write) and only once. After a
 // restart old tokens stop working: the page then asks for a new one and sends again.
+//
+// A token also comes with a puzzle, which the page solves while the visitor writes: find
+// a number that, hashed together with the token, gives a hash starting with TOKEN.bits
+// zero bits. A browser needs well under a second (longer on a slow phone), which nobody
+// writing a message notices, but a bot has to be written for this form to get through.
 import crypto from 'node:crypto';
 import { BlockList } from 'node:net';
 import nodemailer from 'nodemailer';
@@ -20,7 +25,7 @@ const MAX_BODY = 20_000; // bytes
 const LIMITS = { name: 120, email: 200, message: 5000 };
 const RATE = { max: 5, windowMs: 10 * 60 * 1000 }; // per address
 const CONTACT_PAGE = { en: '/contacts', it: '/it/contatti' };
-const TOKEN = { minAge: 3000, maxAge: 12 * 60 * 60 * 1000 }; // ms; minAge is also in site.js
+const TOKEN = { minAge: 3000, maxAge: 12 * 60 * 60 * 1000, bits: 16 }; // ages in ms
 // Link shorteners hide where a link goes; real enquiries almost never use them.
 const SHORTENERS = /\b(u\.to|spoo\.me|bit\.ly|tinyurl\.com|t\.ly|cutt\.ly|is\.gd|rb\.gy|shorturl\.at|ow\.ly|tiny\.cc|rebrand\.ly|s\.id|t\.co)\//i;
 
@@ -95,15 +100,19 @@ function createTokens() {
     return `${payload}.${sign(payload)}`;
   }
 
-  // The random part of a token that is genuine, old enough, recent enough and not used yet.
-  function verify(token) {
+  const solved = (token, answer) =>
+    /^\d{1,12}$/.test(answer) && crypto.createHash('sha256').update(`${token}.${answer}`).digest().readUInt32BE(0) >>> (32 - TOKEN.bits) === 0;
+
+  // The random part of a token that is genuine, old enough, recent enough, not used yet
+  // and comes with the answer to its puzzle.
+  function verify(token, answer) {
     const [time, nonce, signature, extra] = String(token ?? '').split('.');
     if (!time || !nonce || !signature || extra !== undefined) return null;
     const expected = Buffer.from(sign(`${time}.${nonce}`));
     const given = Buffer.from(signature);
     if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
     const age = Date.now() - parseInt(time, 36);
-    return age >= TOKEN.minAge && age <= TOKEN.maxAge && !spent.has(nonce) ? nonce : null;
+    return age >= TOKEN.minAge && age <= TOKEN.maxAge && !spent.has(nonce) && solved(token, String(answer ?? '')) ? nonce : null;
   }
 
   function spend(nonce) {
@@ -182,7 +191,7 @@ export function createContactHandler(env = process.env) {
       if (new URL(req.url, 'http://localhost').pathname === '/api/contact/token') {
         if (req.method !== 'GET') return reply(405, 'method');
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ token: tokens.issue() }));
+        res.end(JSON.stringify({ token: tokens.issue(), bits: TOKEN.bits, wait: TOKEN.minAge }));
         return;
       }
       if (req.method !== 'POST') return reply(405, 'method');
@@ -196,8 +205,8 @@ export function createContactHandler(env = process.env) {
 
       const data = validate(fields);
       if (!data) return reply(422, 'invalid');
-      // Missing (no JavaScript, or a bot posting straight here), forged, too quick or reused.
-      const nonce = tokens.verify(fields.token);
+      // Missing (a bot posting straight here), forged, too quick, reused or unsolved.
+      const nonce = tokens.verify(fields.token, fields.answer);
       if (!nonce) return reply(403, 'token');
 
       // A token counts as used only for a message within the limit, so refused messages

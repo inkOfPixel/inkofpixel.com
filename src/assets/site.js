@@ -285,20 +285,33 @@
   }
 
   // ---------------------------------------------------------------- contact form
-  // The server only accepts a message with a token it issued at least MIN_AGE earlier (see
-  // server/contact.mjs): we ask for one as soon as someone starts filling in the form.
+  // The server only accepts a message with a token it issued a few seconds earlier and the
+  // answer to the token's puzzle (see server/contact.mjs): we ask for the token and work on
+  // the puzzle as soon as someone starts filling in the form.
   // Without JavaScript the form is hidden and the page gives our email address.
-  const MIN_AGE = 3000;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // The number that, hashed together with the token, gives a hash starting with `bits` zero bits.
+  const solve = async (token, bits) => {
+    const encoder = new TextEncoder();
+    for (let from = 0; ; from += 256) {
+      const hashes = await Promise.all(Array.from({ length: 256 }, (_, i) => crypto.subtle.digest('SHA-256', encoder.encode(`${token}.${from + i}`))));
+      const found = hashes.findIndex((hash) => new DataView(hash).getUint32(0) >>> (32 - bits) === 0);
+      if (found >= 0) return String(from + found);
+    }
+  };
   for (const form of all('[data-contact-form]')) {
     const wrap = form.closest('.form-wrap');
-    let ticket = null; // Promise of { token, at }, or of null if the request failed
+    let ticket = null; // Promise of { token, answer, ready }, or of null if it could not be had
     const prepare = () => {
       ticket ||= fetch(`${form.action}/token`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
         .then((response) => response.json())
-        .then(({ token }) => (token ? { token, at: Date.now() } : null))
+        .then(async ({ token, bits, wait }) => {
+          if (!token) return null;
+          const ready = Date.now() + wait;
+          return { token, answer: await solve(token, bits), ready };
+        })
         .catch(() => null)
-        // A failed request is not kept, so the next focus or the submit asks again.
+        // A failure is not kept, so the next focus or the submit tries again.
         .then((got) => { if (!got) ticket = null; return got; });
       return ticket;
     };
@@ -309,11 +322,11 @@
       const got = await prepare();
       ticket = null;
       if (!got) return false;
-      await sleep(MIN_AGE - (Date.now() - got.at));
+      await sleep(got.ready - Date.now());
       const response = await fetch(form.action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ ...fields, token: got.token }),
+        body: JSON.stringify({ ...fields, token: got.token, answer: got.answer }),
       });
       const answer = await response.json().catch(() => ({}));
       if (answer.error === 'token' && retry) return send(fields, false);
