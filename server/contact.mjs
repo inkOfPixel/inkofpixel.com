@@ -26,8 +26,28 @@ const LIMITS = { name: 120, email: 200, message: 5000 };
 const RATE = { max: 5, windowMs: 10 * 60 * 1000 }; // per address
 const CONTACT_PAGE = { en: '/contacts', it: '/it/contatti' };
 const TOKEN = { minAge: 3000, maxAge: 12 * 60 * 60 * 1000, bits: 16 }; // ages in ms
-// Link shorteners hide where a link goes; real enquiries almost never use them.
-const SHORTENERS = /\b(u\.to|spoo\.me|bit\.ly|tinyurl\.com|t\.ly|cutt\.ly|is\.gd|rb\.gy|shorturl\.at|ow\.ly|tiny\.cc|rebrand\.ly|s\.id|t\.co)\//i;
+
+// What the spam that got through had in common: shortened links, and a pitch about our own
+// site. A plain link is not a sign: people who write to us often give their shop's address. Each sign has a weight; from SUSPECT up the message is marked
+// with "[spam?]" in the subject. It is still delivered, since a person can trip a rule too,
+// so a filter in the mailbox can set marked messages aside without losing any.
+const SUSPECT = 2;
+const SHORTENERS = 'u\\.to|spoo\\.me|bit\\.ly|tinyurl\\.com|t\\.ly|cutt\\.ly|is\\.gd|rb\\.gy|shorturl\\.at|ow\\.ly|tiny\\.cc|rebrand\\.ly|s\\.id|t\\.co|psee\\.io|telegra\\.ph';
+const LINK = /https?:\/\/|www\./i;
+const SPAM_SIGNS = [
+  ['short link', 2, ({ message }) => new RegExp(`(?:^|\\s|>|://)(?:www\\.)?(?:${SHORTENERS})/`, 'i').test(message)],
+  ['link in name', 2, ({ name }) => LINK.test(name)],
+  ['about our site', 1, ({ message }) => /inkofpixel\.com|your (?:web)?site|contact form/i.test(message)],
+  ['offer', 1, ({ message, email }) => /traffic|visitors|backlinks?|lead ?gen|\bleads\b|ranking/i.test(`${message} ${email}`)],
+  ['yes or no', 1, ({ message }) => /reply yes|yes or no/i.test(message)],
+  ['money', 2, ({ message }) => /casino|jackpot|\bbonus\b|\bslot\b|\$ ?\d{4,}/i.test(message)],
+  ['domain sale', 2, ({ message }) => /\bown the domain\b/i.test(message)],
+];
+
+function spamSigns(fields) {
+  const found = SPAM_SIGNS.filter(([, , test]) => test(fields));
+  return { signs: found.map(([sign]) => sign), suspect: found.reduce((sum, [, weight]) => sum + weight, 0) >= SUSPECT };
+}
 
 // https://www.cloudflare.com/ips
 const CLOUDFLARE = new BlockList();
@@ -155,13 +175,12 @@ export function createContactHandler(env = process.env) {
     return false;
   }
 
-  async function deliver({ name, email, message }, lang) {
+  async function deliver({ name, email, message }, lang, suspect) {
     const mail = {
       from: env.CONTACT_FROM || env.CONTACT_TO,
       to: env.CONTACT_TO,
       replyTo: { name, address: email },
-      // Marked, not dropped: a person can paste a short link too.
-      subject: `${SHORTENERS.test(message) ? '[spam?] ' : ''}[inkofpixel.com] Messaggio da ${name}`,
+      subject: `${suspect ? '[spam?] ' : ''}[inkofpixel.com] Messaggio da ${name}`,
       text: `Nome: ${name}\nEmail: ${email}\nLingua del sito: ${lang}\n\n${message}\n`,
     };
     if (!transport) {
@@ -214,7 +233,7 @@ export function createContactHandler(env = process.env) {
       if (limited(visitorAddress(req))) return reply(429, 'rate');
       tokens.spend(nonce);
 
-      await deliver(data, lang);
+      await deliver(data, lang, spamSigns(data).suspect);
       return reply(200);
     } catch (error) {
       console.error('contact form:', error.message);
