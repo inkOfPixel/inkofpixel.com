@@ -168,14 +168,16 @@ function footer(ctx) {
   </footer>`;
 }
 
-// The contact form posts to /api/contact (server/contact.mjs). Without JavaScript the
-// server redirects back to #sent or #not-sent, which show the outcome through :target.
+// The contact form posts to /api/contact (server/contact.mjs), which only accepts messages
+// sent by site.js: the form stays hidden until site.js is ready to send it, and until then
+// the visitor is given our email address instead.
 function contactForm(ctx) {
   const { lang, t, site } = ctx;
   const f = t.form;
   return `<div class="form-wrap">
       <p class="form-done" id="sent" tabindex="-1" role="status">${f.sent}</p>
       <p class="form-fail" id="not-sent" role="alert">${f.failed} <a class="link" href="mailto:${site.email}">${site.email}</a>.</p>
+      <noscript><p class="form-nojs">${f.nojs}</p></noscript>
       <form class="form" method="post" action="/api/contact" data-contact-form>
         <input type="hidden" name="lang" value="${lang}">
         <div class="field"><label for="contact-name">// ${f.name}</label><input id="contact-name" name="name" type="text" autocomplete="name" maxlength="120" required></div>

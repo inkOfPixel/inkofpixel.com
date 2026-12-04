@@ -48,7 +48,7 @@ for (const dir of ['src', 'content', 'static']) {
 http
   .createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
-    if (pathname === '/api/contact') return handleContact(req, res);
+    if (pathname === '/api/contact' || pathname === '/api/contact/token') return handleContact(req, res);
     const file = resolve(pathname);
     if (!file) {
       const notFound = path.join(DIST, pathname.startsWith('/it/') ? 'it/404.html' : '404.html');

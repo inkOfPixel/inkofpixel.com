@@ -285,24 +285,76 @@
   }
 
   // ---------------------------------------------------------------- contact form
-  // Without this the form still works: the browser posts it and the server redirects back.
+  // The server only accepts a message with a token it issued a few seconds earlier and the
+  // answer to the token's puzzle (see server/contact.mjs): we ask for the token and work on
+  // the puzzle as soon as someone starts filling in the form.
+  // The form is hidden until this point, and stays hidden in a browser that cannot do the
+  // puzzle: the page gives our email address instead.
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // The number that, hashed together with the token, gives a hash starting with `bits` zero bits.
+  const solve = async (token, bits) => {
+    const encoder = new TextEncoder();
+    for (let from = 0; ; from += 256) {
+      const hashes = await Promise.all(Array.from({ length: 256 }, (_, i) => crypto.subtle.digest('SHA-256', encoder.encode(`${token}.${from + i}`))));
+      const found = hashes.findIndex((hash) => new DataView(hash).getUint32(0) >>> (32 - bits) === 0);
+      if (found >= 0) return String(from + found);
+    }
+  };
   for (const form of all('[data-contact-form]')) {
     const wrap = form.closest('.form-wrap');
+    if (!window.crypto?.subtle) continue;
+    wrap.dataset.ready = '';
+    let ticket = null; // Promise of { token, answer, ready }, or of null if it could not be had
+    const prepare = () => {
+      ticket ||= fetch(`${form.action}/token`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+        .then((response) => response.json())
+        .then(async ({ token, bits, wait }) => {
+          if (!token) return null;
+          const ready = Date.now() + wait;
+          return { token, answer: await solve(token, bits), ready };
+        })
+        .catch(() => null)
+        // A failure is not kept, so the next focus or the submit tries again.
+        .then((got) => { if (!got) ticket = null; return got; });
+      return ticket;
+    };
+    form.addEventListener('focusin', prepare);
+
+    // A token the server refuses (it restarted, or the page sat open for hours) is replaced once.
+    const send = async (fields, retry) => {
+      const got = await prepare();
+      ticket = null;
+      if (!got) return false;
+      await sleep(got.ready - Date.now());
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ ...fields, token: got.token, answer: got.answer }),
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (answer.error === 'token' && retry) return send(fields, false);
+      return response.ok && answer.ok === true;
+    };
+
+    // The fields are read once, when the visitor submits: a second Enter while the message
+    // is on its way must not send it again, and the fields cannot be changed meanwhile.
+    let sending = false;
+    const busy = (state) => {
+      sending = state;
+      form.setAttribute('aria-busy', String(state));
+      for (const field of form.elements) field.readOnly = state;
+    };
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      form.setAttribute('aria-busy', 'true');
+      if (sending) return;
+      busy(true);
       let sent = false;
       try {
-        const response = await fetch(form.action, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(Object.fromEntries(new FormData(form))),
-        });
-        sent = response.ok && (await response.json()).ok === true;
+        sent = await send(Object.fromEntries(new FormData(form)), true);
       } catch (error) {
         sent = false;
       }
-      form.removeAttribute('aria-busy');
+      busy(false);
       wrap.dataset.state = sent ? 'sent' : 'error';
       if (sent) {
         form.reset();
