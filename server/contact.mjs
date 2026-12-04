@@ -86,7 +86,8 @@ function validate(fields) {
 // Tokens: "<issued at, base 36>.<random>.<signature>".
 function createTokens() {
   const secret = crypto.randomBytes(32);
-  const used = new Map(); // random part -> issued at, until the token would have expired anyway
+  const spent = new Map(); // random part -> when it was used, kept until the token would have expired anyway
+  let pruned = Date.now();
   const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
 
   function issue() {
@@ -94,22 +95,27 @@ function createTokens() {
     return `${payload}.${sign(payload)}`;
   }
 
-  // Returns true and uses the token up when it is genuine, old enough, recent enough and new.
-  function redeem(token) {
+  // The random part of a token that is genuine, old enough, recent enough and not used yet.
+  function verify(token) {
     const [time, nonce, signature, extra] = String(token ?? '').split('.');
-    if (!time || !nonce || !signature || extra !== undefined) return false;
+    if (!time || !nonce || !signature || extra !== undefined) return null;
     const expected = Buffer.from(sign(`${time}.${nonce}`));
     const given = Buffer.from(signature);
-    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return false;
-    const now = Date.now();
-    const age = now - parseInt(time, 36);
-    if (!(age >= TOKEN.minAge && age <= TOKEN.maxAge) || used.has(nonce)) return false;
-    for (const [key, issued] of used) if (now - issued > TOKEN.maxAge) used.delete(key);
-    used.set(nonce, now - age);
-    return true;
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+    const age = Date.now() - parseInt(time, 36);
+    return age >= TOKEN.minAge && age <= TOKEN.maxAge && !spent.has(nonce) ? nonce : null;
   }
 
-  return { issue, redeem };
+  function spend(nonce) {
+    const now = Date.now();
+    if (now - pruned > 60_000) {
+      for (const [key, at] of spent) if (now - at > TOKEN.maxAge) spent.delete(key);
+      pruned = now;
+    }
+    spent.set(nonce, now);
+  }
+
+  return { issue, verify, spend };
 }
 
 export function createContactHandler(env = process.env) {
@@ -191,9 +197,13 @@ export function createContactHandler(env = process.env) {
       const data = validate(fields);
       if (!data) return reply(422, 'invalid');
       // Missing (no JavaScript, or a bot posting straight here), forged, too quick or reused.
-      if (!tokens.redeem(fields.token)) return reply(403, 'token');
+      const nonce = tokens.verify(fields.token);
+      if (!nonce) return reply(403, 'token');
 
+      // A token counts as used only for a message within the limit, so refused messages
+      // leave nothing behind.
       if (limited(visitorAddress(req))) return reply(429, 'rate');
+      tokens.spend(nonce);
 
       await deliver(data, lang);
       return reply(200);
