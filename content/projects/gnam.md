@@ -27,7 +27,7 @@ locales:
 
       ## Free for restaurants, no commission
 
-      The page, the menu and group orders are free. A restaurant that wants to receive orders directly pays a flat subscription, 24 euro a month or 240 a year, and never a commission on what it sells. Gnam is not a delivery platform: the restaurant keeps its customers and its takings.
+      The page, the menu and group orders are free. A restaurant that wants to receive orders directly pays a flat subscription, 24 euro a month or 240 a year plus VAT, and never a commission on what it sells. Gnam is not a delivery platform: the restaurant keeps its customers and its takings.
 
       ![The Gnam pricing page](/assets/gnam-prezzi.jpg)
 
@@ -65,7 +65,7 @@ locales:
 
       ## Gratis per i locali, senza commissioni
 
-      La pagina, il menu e gli ordini di gruppo sono gratis. Un locale che vuole ricevere gli ordini direttamente paga un abbonamento fisso, 24 euro al mese o 240 all'anno, e mai una commissione su quello che vende. Gnam non è una piattaforma di consegne: il locale tiene i suoi clienti e i suoi incassi.
+      La pagina, il menu e gli ordini di gruppo sono gratis. Un locale che vuole ricevere gli ordini direttamente paga un abbonamento fisso, 24 euro al mese o 240 all'anno più IVA, e mai una commissione su quello che vende. Gnam non è una piattaforma di consegne: il locale tiene i suoi clienti e i suoi incassi.
 
       ![La pagina dei prezzi di Gnam](/assets/gnam-prezzi.jpg)
 
