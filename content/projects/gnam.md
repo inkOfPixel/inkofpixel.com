@@ -38,10 +38,6 @@ locales:
       ## Built for search and for assistants
 
       Every menu is a server-rendered page with structured data, so search engines and AI assistants can read dishes and prices directly. Gnam also speaks the Model Context Protocol: an assistant such as Claude or ChatGPT can look up a restaurant, read its menu and open a group order on the user's behalf.
-
-      ## How it is made
-
-      Gnam is a Rails 8 application on SQLite, with Hotwire for the interface and almost no dependencies: the clients for payments and sign-in are written by hand. It is deployed with Kamal on a single server, and it is the codebase where we try first the practices we then bring to our clients.
   - language: it
     type: 'Prodotto, Web app, Assistenti AI'
     seoTitle: Gnam
@@ -76,8 +72,4 @@ locales:
       ## Pensato per i motori di ricerca e per gli assistenti
 
       Ogni menu è una pagina renderizzata sul server con i dati strutturati, così motori di ricerca e assistenti AI leggono prodotti e prezzi direttamente. Gnam parla anche il Model Context Protocol: un assistente come Claude o ChatGPT può cercare un locale, leggerne il menu e aprire un ordine di gruppo per conto di chi lo usa.
-
-      ## Come è fatto
-
-      Gnam è un'applicazione Rails 8 su SQLite, con Hotwire per l'interfaccia e quasi nessuna dipendenza: i client per pagamenti e accesso sono scritti a mano. È pubblicato con Kamal su un solo server, ed è il codice dove proviamo per primi i metodi che poi portiamo ai nostri clienti.
 ---
